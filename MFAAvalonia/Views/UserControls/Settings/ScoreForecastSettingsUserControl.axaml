@@ -1,0 +1,71 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:helper="clr-namespace:MFAAvalonia.Helper" xmlns:controls="clr-namespace:MFAAvalonia.Controls" xmlns:settings="clr-namespace:MFAAvalonia.ViewModels.UsersControls.Settings" xmlns:suki="https://github.com/kikipoulet/SukiUI" x:Class="MFAAvalonia.Views.UserControls.Settings.ScoreForecastSettingsUserControl" x:DataType="settings:ScoreForecastSettingsUserControlModel">
+  <UserControl.Styles>
+    <Style Selector="TextBlock"><Setter Property="FontSize" Value="14"/></Style>
+  </UserControl.Styles>
+  <suki:GlassCard Margin="0,15,0,0" Padding="20">
+    <StackPanel Spacing="10">
+      <TextBlock Text="分数预测" FontSize="20" FontWeight="DemiBold"/>
+      <TextBlock Text="国服活动积分榜 · T500 / T1000 / T1500 / T2000" TextWrapping="Wrap"/>
+      <WrapPanel Orientation="Horizontal">
+        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,12,8">
+          <TextBlock Text="模型" VerticalAlignment="Center"/>
+          <ComboBox ItemsSource="{Binding Models}" SelectedIndex="{Binding SelectedModelIndex}" MinWidth="190"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,12,8">
+          <TextBlock Text="来源" VerticalAlignment="Center"/>
+          <ComboBox ItemsSource="{Binding Sources}" SelectedIndex="{Binding SelectedSourceIndex}" MinWidth="130"/>
+        </StackPanel>
+        <Button Content="刷新预测" Command="{Binding RefreshCommand}" Margin="0,0,10,8"/>
+        <Button Content="取消" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}" Margin="0,0,0,8"/>
+      </WrapPanel>
+      <CheckBox Content="本站榜线过期时改用另一站" IsChecked="{Binding AllowSourceFallback}"/>
+      <TextBlock Text="{Binding ResearchModelHint}" IsVisible="{Binding IsResearchModel}" TextWrapping="Wrap" Opacity="0.8"/>
+      <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="4"/>
+      <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap"/>
+      <StackPanel Spacing="5">
+        <TextBlock Text="预测记录（本地，最近 50 条）" Opacity="0.8"/>
+        <ComboBox ItemsSource="{Binding HistoryRecords}" SelectedIndex="{Binding SelectedRecordIndex}" HorizontalAlignment="Stretch" MaxDropDownHeight="320">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="settings:ScoreForecastHistoryEntry">
+              <TextBlock Text="{Binding Label}" TextWrapping="Wrap"/>
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+      </StackPanel>
+      <StackPanel Spacing="8" IsVisible="{Binding HasResult}">
+        <TextBlock Text="{Binding RecordText}" TextWrapping="Wrap" FontWeight="DemiBold"/>
+        <TextBlock Text="{Binding EventText}" TextWrapping="Wrap" FontSize="16" FontWeight="DemiBold"/>
+        <TextBlock Text="{Binding RemainingText}" TextWrapping="Wrap"/>
+        <TextBlock Text="{Binding ProvenanceText}" TextWrapping="Wrap"/>
+        <TextBlock Text="{Binding ReasonText}" TextWrapping="Wrap"/>
+        <Border Background="{DynamicResource SukiPrimaryColor15}" CornerRadius="8" Padding="12">
+          <StackPanel Spacing="10">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <TextBlock Text="分数曲线" VerticalAlignment="Center" FontWeight="DemiBold"/>
+              <ComboBox ItemsSource="{Binding ChartTiers}" SelectedIndex="{Binding SelectedTierIndex}" MinWidth="110"/>
+            </StackPanel>
+            <WrapPanel>
+              <TextBlock Text="{Binding CurrentPointText}" TextWrapping="Wrap" Margin="0,0,24,8" FontWeight="DemiBold"/>
+              <TextBlock Text="{Binding TerminalPointText}" TextWrapping="Wrap" Margin="0,0,0,8" FontWeight="DemiBold"/>
+            </WrapPanel>
+            <controls:ScoreForecastChart Row="{Binding ChartRow}" StartAt="{Binding ChartStartAt}" EndAt="{Binding ChartEndAt}" IsVisible="{Binding HasChart}" Foreground="{DynamicResource SukiText}" HistoryBrush="{DynamicResource SukiPrimaryColor}" Height="280" HorizontalAlignment="Stretch"/>
+            <TextBlock Text="实线：同站历史报点 · 虚线：终线估计连线（不代表逐时预测） · 横轴为北京时间；悬停报点查看详情。" IsVisible="{Binding HasChart}" TextWrapping="Wrap" Opacity="0.8"/>
+            <TextBlock Text="{Binding ChartNotice}" TextWrapping="Wrap" Opacity="0.8"/>
+          </StackPanel>
+        </Border>
+        <DataGrid ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False" CanUserSortColumns="False" CanUserResizeColumns="True" GridLinesVisibility="Horizontal" RowHeight="34" Height="190" ScrollViewer.HorizontalScrollBarVisibility="Auto">
+          <DataGrid.Columns>
+            <DataGridTextColumn x:DataType="helper:ScoreForecastRow" Header="名次" Binding="{Binding Rank}" Width="80"/>
+            <DataGridTextColumn x:DataType="helper:ScoreForecastRow" Header="报点 EP" Binding="{Binding CurrentText}" Width="110"/>
+            <DataGridTextColumn x:DataType="helper:ScoreForecastRow" Header="预计终线" Binding="{Binding PredictedText}" Width="110"/>
+            <DataGridTextColumn x:DataType="helper:ScoreForecastRow" Header="预计增长" Binding="{Binding GrowthText}" Width="110"/>
+            <DataGridTextColumn x:DataType="helper:ScoreForecastRow" Header="末次报点（北京）" Binding="{Binding LastReportText}" Width="180"/>
+          </DataGrid.Columns>
+        </DataGrid>
+        <TextBlock Text="{Binding TimingText}" TextWrapping="Wrap"/>
+        <TextBlock Text="{Binding WarningText}" TextWrapping="Wrap" Opacity="0.8"/>
+      </StackPanel>
+      <TextBlock Text="预测供参考，不保证排名或奖励。Nanami 原窗口为末 72 小时，较早时使用明确标记的扩展估计。切换模型或来源只读取本地历史，点击刷新才联网；记录中的报点和预测均属于其起报时间。" TextWrapping="Wrap" Opacity="0.75"/>
+    </StackPanel>
+  </suki:GlassCard>
+</UserControl>

@@ -1720,6 +1720,18 @@ static async Task GitHubWebFallbackRequiresExactShaSidecarAsync()
     }
 }
 
+if (args.Contains("--score-forecast-child"))
+{
+    await ScoreForecastTests.ChildAsync(args.Last());
+    return;
+}
+
+if (args.Contains("--score-forecast"))
+{
+    await ScoreForecastTests.RunAsync();
+    return;
+}
+
 if (args.Contains("--framework-logging-child"))
 {
     MaaFrameworkLoggingTests.WriteChildReport(args);
@@ -1780,6 +1792,7 @@ if (args.Contains("--power-lifecycle"))
 
 await MaaFrameworkLoggingTests.RunAsync();
 AdbEndpointGuardDefaultsToEnabledAndHonoursExplicitDisable();
+await ScoreForecastTests.RunAsync();
 await AdbRouteReconnectTests.RunAsync();
 AdbEndpointGuardRejectsDeclaredLdWithInvalidProcessIdentity();
 AdbEndpointGuardKeepsSnapshotAndRetryBoundToTheMainRoute();

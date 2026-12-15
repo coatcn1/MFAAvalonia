@@ -23,6 +23,7 @@ public partial class SettingsViewModel : ViewModelBase
 {
     // 演出设置和谱面更新必须共用完整 runtime_options 的唯一保存所有者。
     public MFAAvalonia.ViewModels.UsersControls.Settings.PerformanceProfileSettingsUserControlModel PerformanceSettings { get; } = new();
+    public MFAAvalonia.ViewModels.UsersControls.Settings.ScoreForecastSettingsUserControlModel ScoreForecast { get; } = new();
     private bool _hotkeysInitialized;
     private bool _syncingCurrentConfiguration;
 
