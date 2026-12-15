@@ -38,6 +38,9 @@
                     <suki:SettingsLayoutItem Header="谱面更新">
                         <settings:ChartUpdateSettingsUserControl DataContext="{Binding PerformanceSettings}" />
                     </suki:SettingsLayoutItem>
+                    <suki:SettingsLayoutItem Header="分数预测">
+                        <settings:ScoreForecastSettingsUserControl DataContext="{Binding ScoreForecast}" />
+                    </suki:SettingsLayoutItem>
                     <suki:SettingsLayoutItem
                         Content="{extensions:ServiceProvider ServiceType={x:Type settings:ConfigurationMgrUserControl}}"
                         Header="{markup:I18n {x:Static helper:LangKeys.SwitchConfiguration}}" />
