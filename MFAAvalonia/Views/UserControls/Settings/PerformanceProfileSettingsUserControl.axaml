@@ -52,6 +52,11 @@
               <TextBlock Text="启用 Native C++ 演奏核心（测试）" VerticalAlignment="Center"/>
             </DockPanel>
             <TextBlock Classes="hint" Text="使用本地谱面演奏，需要匹配的 Native Profile；修改下局生效。" TextWrapping="Wrap" Opacity="0.75"/>
+            <DockPanel>
+              <ToggleSwitch Classes="Switch" DockPanel.Dock="Right" AutomationProperties.Name="高分辨率演奏（试用）" IsChecked="{Binding HighResolutionEnabled, Mode=TwoWay}"/>
+              <TextBlock Text="高分辨率演奏（试用）" VerticalAlignment="Center"/>
+            </DockPanel>
+            <TextBlock Classes="hint" Text="默认关闭；适用于 16:9 的 1080p / 1440p。切换分辨率或 DPI 后需重新校准；原有 720p 使用不受影响。修改后自动保存，下次任务生效。" TextWrapping="Wrap" Opacity="0.75"/>
             <TextBlock Classes="group-title" Text="LIVE BOOST 体力消耗"/>
             <DockPanel>
               <ToggleSwitch Classes="Switch" DockPanel.Dock="Right" IsChecked="{Binding LiveBoostSettingsEnabled, Mode=TwoWay}"/>
