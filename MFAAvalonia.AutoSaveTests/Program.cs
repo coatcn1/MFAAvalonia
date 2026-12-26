@@ -527,6 +527,68 @@ static void LiveBoostTargetPreservesDefaultsZeroAndAutoSaveBoundary()
     Assert(restored.LiveBoostTarget == 0 && !restored.LiveBoostSettingsEnabled, "live boost settings did not survive capture/reload");
 }
 
+static void HighResolutionOptionRoundtripsAndHonoursAutoSaveBoundary()
+{
+    var type = typeof(PerformanceProfileSettingsUserControlModel);
+    var model = new PerformanceProfileSettingsUserControlModel();
+    var load = type.GetMethod("LoadHighResolutionOption", BindingFlags.Instance | BindingFlags.NonPublic)!;
+    var capture = type.GetMethod("CaptureRuntimeOptions", BindingFlags.Instance | BindingFlags.NonPublic)!;
+    var pending = type.GetField("_pendingRuntimeOptions", BindingFlags.Instance | BindingFlags.NonPublic)!;
+    var loaded = type.GetField("_runtimeOptionsLoaded", BindingFlags.Instance | BindingFlags.NonPublic)!;
+    var save = (DebouncedAsyncAction)type.GetField("_runtimeAutoSave", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(model)!;
+    try
+    {
+        Assert(!model.HighResolutionEnabled, "high resolution must default off");
+        foreach (var runtime in new JObject?[] { null, new() })
+        {
+            model.HighResolutionEnabled = true;
+            load.Invoke(model, [runtime]);
+            Assert(!model.HighResolutionEnabled, "old configuration must retain 720p defaults");
+        }
+        foreach (var enabled in new[] { true, false, true })
+        {
+            load.Invoke(model, [new JObject { ["high_resolution_enabled"] = enabled }]);
+            var snapshot = (JObject)capture.Invoke(model, null)!;
+            Assert(snapshot["high_resolution_enabled"]?.Type == JTokenType.Boolean
+                && snapshot.Value<bool>("high_resolution_enabled") == enabled, "high resolution capture lost boolean");
+            var restored = new PerformanceProfileSettingsUserControlModel();
+            load.Invoke(restored, [snapshot]);
+            Assert(restored.HighResolutionEnabled == enabled, "high resolution save/reload lost value");
+        }
+        Assert(pending.GetValue(model) == null, "unloaded settings must never auto-save defaults");
+        foreach (var invalid in new JToken[] { new JValue(1), new JValue("false"), JValue.CreateNull(), new JObject() })
+        {
+            try
+            {
+                load.Invoke(model, [new JObject { ["high_resolution_enabled"] = invalid }]);
+                throw new InvalidOperationException("invalid high resolution switch accepted");
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException is InvalidDataException) { }
+            Assert(model.HighResolutionEnabled && pending.GetValue(model) == null,
+                "invalid high resolution load changed or saved settings");
+        }
+        loaded.SetValue(model, true);
+        model.HighResolutionEnabled = false;
+        Assert(((JObject)pending.GetValue(model)!).Value<bool>("high_resolution_enabled") == false,
+            "disabling high resolution did not schedule automatic save");
+        model.HighResolutionEnabled = true;
+        model.SkipResultCheck = true;
+        Assert(((JObject)pending.GetValue(model)!).Value<bool>("high_resolution_enabled"),
+            "saving another setting lost high resolution choice");
+        save.Cancel();
+        pending.SetValue(model, null);
+        loaded.SetValue(model, false);
+        model.HighResolutionEnabled = false;
+        Assert(pending.GetValue(model) == null, "failed load gate allowed high resolution auto-save");
+        foreach (var (match, text) in new (bool?, string)[] { (true, "匹配"), (false, "不匹配"), (null, "运行时核验") })
+        {
+            var item = new PerformanceProfileItem(new JObject { ["environment_match"] = match });
+            Assert(item.EnvironmentMatchText == text, "profile environment match display changed semantics");
+        }
+    }
+    finally { save.Cancel(); }
+}
+
 static void RuntimeOptionsIncludeProcessCleanupSwitch()
 {
     var model = new PerformanceProfileSettingsUserControlModel();
@@ -1720,6 +1782,13 @@ static async Task GitHubWebFallbackRequiresExactShaSidecarAsync()
     }
 }
 
+if (args.Contains("--high-resolution"))
+{
+    HighResolutionOptionRoundtripsAndHonoursAutoSaveBoundary();
+    Console.WriteLine("High resolution settings tests passed (defaults, load, capture, auto-save, validation, environment display)");
+    return;
+}
+
 if (args.Contains("--score-forecast-child"))
 {
     await ScoreForecastTests.ChildAsync(args.Last());
@@ -1806,6 +1875,7 @@ await ReportsTerminalFailureAfterRetryAsync();
 await CancelPreventsPendingSaveAsync();
 await RefreshRetryDoesNotDuplicatePendingSaveAsync();
 RuntimeOptionsIncludeProcessCleanupSwitch();
+HighResolutionOptionRoundtripsAndHonoursAutoSaveBoundary();
 LiveBoostTargetPreservesDefaultsZeroAndAutoSaveBoundary();
 NativeExperimentalOptionsKeepBooleanAndSaveBoundaries();
 NativeFeedbackInitialStepValidatesAndAutoSaves();

@@ -60,6 +60,7 @@ public sealed partial class PerformanceProfileSettingsUserControlModel : ViewMod
     [ObservableProperty] private bool _chartPredictionEnabled = true;
     [ObservableProperty] private bool _chartPredictPresses = true;
     [ObservableProperty] private bool _nativeRealtimeEnabled;
+    [ObservableProperty] private bool _highResolutionEnabled;
     [ObservableProperty] private bool _nativeLifeFeedbackEnabled;
     [ObservableProperty] private int _nativeLifeFeedbackInitialStepMs = 45;
     [ObservableProperty] private bool _nativeWaitJitterFilterEnabled;
@@ -127,6 +128,7 @@ public sealed partial class PerformanceProfileSettingsUserControlModel : ViewMod
     partial void OnChartPredictionEnabledChanged(bool value) => ScheduleRuntimeAutoSave();
     partial void OnChartPredictPressesChanged(bool value) => ScheduleRuntimeAutoSave();
     partial void OnNativeRealtimeEnabledChanged(bool value) => ScheduleRuntimeAutoSave();
+    partial void OnHighResolutionEnabledChanged(bool value) => ScheduleRuntimeAutoSave();
     partial void OnNativeLifeFeedbackEnabledChanged(bool value) => ScheduleRuntimeAutoSave();
     partial void OnNativeLifeFeedbackInitialStepMsChanged(int value) => ScheduleRuntimeAutoSave();
     partial void OnNativeWaitJitterFilterEnabledChanged(bool value) => ScheduleRuntimeAutoSave();
@@ -205,6 +207,7 @@ public sealed partial class PerformanceProfileSettingsUserControlModel : ViewMod
                     runtime?.Value<bool?>("chart_predict_presses") ?? true;
                 NativeRealtimeEnabled =
                     runtime?.Value<bool?>("native_realtime_enabled") ?? false;
+                LoadHighResolutionOption(runtime);
                 LoadNativeExperimentalOptions(runtime);
                 LoadRandomGreatOptions(runtime);
                 CooperativeJitterEnabled =
@@ -261,6 +264,7 @@ public sealed partial class PerformanceProfileSettingsUserControlModel : ViewMod
         ["chart_prediction_enabled"] = ChartPredictionEnabled,
         ["chart_predict_presses"] = ChartPredictPresses,
         ["native_realtime_enabled"] = NativeRealtimeEnabled,
+        ["high_resolution_enabled"] = HighResolutionEnabled,
         ["native_life_feedback_enabled"] = NativeLifeFeedbackEnabled,
         ["native_life_feedback_initial_step_ms"] = ValidateNativeLifeFeedbackInitialStep(NativeLifeFeedbackInitialStepMs),
         ["native_wait_jitter_filter_enabled"] = NativeWaitJitterFilterEnabled,
@@ -286,6 +290,15 @@ public sealed partial class PerformanceProfileSettingsUserControlModel : ViewMod
             ["Special"] = SpecialCalibrationSpeed
         }
     };
+
+    private void LoadHighResolutionOption(JObject? runtime)
+    {
+        var token = runtime?["high_resolution_enabled"];
+        if (token != null && token.Type != JTokenType.Boolean)
+            throw new InvalidDataException("high_resolution_enabled 必须是布尔值");
+        // 旧配置保持关闭；读取失败仍由既有加载门禁阻止自动保存默认值。
+        HighResolutionEnabled = token?.Value<bool>() ?? false;
+    }
 
     private static int ValidateLiveBoostTarget(int value)
     {
@@ -766,7 +779,7 @@ public sealed class PerformanceProfileItem
     public string Difficulty => _value.Value<string>("difficulty") ?? "?";
     public bool Accepted => _value.Value<bool?>("accepted") == true;
     public string AcceptedText => Accepted ? "已验收" : "未验收";
-    public string EnvironmentMatchText => _value.Value<bool?>("environment_match") switch { true => "匹配", false => "不匹配", _ => "未知" };
+    public string EnvironmentMatchText => _value.Value<bool?>("environment_match") switch { true => "匹配", false => "不匹配", _ => "运行时核验" };
     public string CreatedAt => _value.Value<string>("created_at") ?? "—";
     public string AcceptedAt => _value.Value<string>("accepted_at") ?? "—";
     public string ModifiedAt => _value.Value<string>("modified_at") ?? "—";
