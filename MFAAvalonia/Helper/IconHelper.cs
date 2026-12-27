@@ -15,10 +15,38 @@ public static class IconHelper
 {
     public const string DefaultBrandIconUri =
         "avares://MFAAvalonia.Core/Assets/maabangdream-icon.png";
+    public const string DefaultBrandWindowIconUri =
+        "avares://MFAAvalonia.Core/Assets/logo.ico";
 
     private static readonly Lazy<Bitmap> LazyIcon = new(LoadIconWithFallback);
+    private static readonly Lazy<WindowIcon> LazyWindowIcon = new(LoadWindowIcon);
+    private static bool _usesDefaultBrandIcon;
+    private static string? _selectedIconPath;
     public static Bitmap Icon => LazyIcon.Value;
-    public static WindowIcon WindowIcon => new (Icon);
+    public static WindowIcon WindowIcon => LazyWindowIcon.Value;
+
+    private static WindowIcon LoadWindowIcon()
+    {
+        var icon = Icon;
+        if (OperatingSystem.IsWindows() && (_usesDefaultBrandIcon
+            || string.Equals(Path.GetExtension(_selectedIconPath), ".ico", StringComparison.OrdinalIgnoreCase)))
+        {
+            try
+            {
+                // Win32 按 DPI 从 ICO 选取小图，避免将完整大 PNG 直接缩成任务栏图标。
+                using var stream = _usesDefaultBrandIcon
+                    ? AssetLoader.Open(new Uri(DefaultBrandWindowIconUri))
+                    : File.OpenRead(_selectedIconPath!);
+                return new WindowIcon(stream);
+            }
+            catch (Exception ex)
+            {
+                LoggerHelper.Warning($"多尺寸窗口图标加载失败，回退品牌图片：{ex.Message}");
+            }
+        }
+        // 用户图标及非 Windows 平台沿用原有位图路径和优先级。
+        return new WindowIcon(icon);
+    }
 
     private static Bitmap LoadIconWithFallback()
     {
@@ -38,6 +66,7 @@ public static class IconHelper
                     if (File.Exists(interfaceIconPath))
                     {
                         using var fileStream = File.OpenRead(interfaceIconPath);
+                        _selectedIconPath = interfaceIconPath;
                         return new Bitmap(fileStream);
                     }
                 }
@@ -50,17 +79,16 @@ public static class IconHelper
             if (File.Exists(iconPath))
             {
                 using var fileStream = File.OpenRead(iconPath);
+                _selectedIconPath = iconPath;
                 return new Bitmap(fileStream);
             }
 
-            // 尝试从嵌入资源加载
-            // The full hanging-frame artwork remains available as the project
-            // logo. Use the close taskbar crop here so the character stays
-            // legible when Windows scales the window icon down to 16-32 px.
+            // 标题栏复用完整 ICO 的 64 像素帧，避免原图强缩小产生噪点；外部图标仍优先。
             var uri = new Uri(DefaultBrandIconUri);
             if (AssetLoader.Exists(uri))
             {
                 using var assets = AssetLoader.Open(uri);
+                _usesDefaultBrandIcon = true;
                 return new Bitmap(assets);
             }
 

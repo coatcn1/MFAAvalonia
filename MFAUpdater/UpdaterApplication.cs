@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using System.Diagnostics;
@@ -82,7 +83,12 @@ internal sealed class UpdateProgressWindow : Window
 
         var brand = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(0, 0, 0, 12) };
         using var bitmap = typeof(UpdaterApplication).Assembly.GetManifestResourceStream("MFAUpdater.brand.png");
-        if (bitmap != null) brand.Children.Add(new Image { Source = new Avalonia.Media.Imaging.Bitmap(bitmap), Width = 32, Height = 32 });
+        if (bitmap != null)
+        {
+            var image = new Image { Source = new Avalonia.Media.Imaging.Bitmap(bitmap), Width = 32, Height = 32, Stretch = Stretch.Uniform };
+            RenderOptions.SetBitmapInterpolationMode(image, BitmapInterpolationMode.HighQuality);
+            brand.Children.Add(image);
+        }
         brand.Children.Add(new TextBlock { Text = "MaaBanGDream", FontSize = 16, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         var content = new StackPanel { Spacing = 14, Margin = new Thickness(30, 40, 30, 28) };
         content.Children.Add(brand);

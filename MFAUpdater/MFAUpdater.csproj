@@ -6,7 +6,7 @@
         <TargetFramework>net8.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
-        <ApplicationIcon>logo.ico</ApplicationIcon>
+        <ApplicationIcon>..\MFAAvalonia\Assets\logo.ico</ApplicationIcon>
         <AssemblyVersion>1.1.0</AssemblyVersion>
         <FileVersion>1.1.0</FileVersion>
 				<DebugSymbols>False</DebugSymbols>
@@ -29,7 +29,7 @@
 	  <PackageReference Include="Avalonia.Win32" Version="11.3.12" />
 	  <PackageReference Include="Avalonia.Skia" Version="11.3.12" />
 	  <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.12" />
-	  <EmbeddedResource Include="logo.ico" />
+	  <EmbeddedResource Include="..\MFAAvalonia\Assets\logo.ico" Link="logo.ico" />
 	  <EmbeddedResource Include="..\MFAAvalonia\Assets\maabangdream-icon.png" Link="brand.png" />
 	  <PackageReference Update="Packaging.Targets">
 	    <Version>0.1.232</Version>
