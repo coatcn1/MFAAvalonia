@@ -217,10 +217,11 @@
     </suki:SukiWindow.RightWindowTitleBarControls>
     <suki:SukiWindow.LogoContent>
         <Image
-            Height="25"
+            Height="32"
             Source="{x:Static helper:IconHelper.Icon}"
             Stretch="Uniform"
-            Width="28" />
+            Width="32"
+            RenderOptions.BitmapInterpolationMode="HighQuality" />
 
     </suki:SukiWindow.LogoContent>
     <Design.DataContext>

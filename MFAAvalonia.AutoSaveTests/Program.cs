@@ -1261,6 +1261,55 @@ static void ApplicationBrandingUsesProjectName()
             "/Assets/maabangdream-icon.png",
             StringComparison.Ordinal),
         $"unexpected application icon: {MFAAvalonia.Helper.IconHelper.DefaultBrandIconUri}");
+    Assert(IconHelper.DefaultBrandWindowIconUri.EndsWith("/Assets/logo.ico", StringComparison.Ordinal),
+        "default Windows window icon must use the multi-size ICO");
+    var sourceRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+    var originalIcon = File.ReadAllBytes(Path.Combine(sourceRoot, "MFAAvalonia", "Assets", "logo-v2.ico"));
+    Assert(originalIcon.SequenceEqual(File.ReadAllBytes(Path.Combine(sourceRoot, "MFAAvalonia", "Assets", "logo.ico"))),
+        "full ICO must be reused without re-encoding");
+    // 独立加载器通过运行时 URI 验证编译资源，既防旧缓存，也不初始化全局 UI 平台。
+    var compiledAssetLoader = new Avalonia.Platform.StandardAssetLoader();
+    foreach (var (uri, fileName) in new[] { (IconHelper.DefaultBrandIconUri, "maabangdream-icon.png"), (IconHelper.DefaultBrandWindowIconUri, "logo.ico") })
+    {
+        using var compiledAsset = compiledAssetLoader.Open(new Uri(uri));
+        using var compiledBytes = new MemoryStream();
+        compiledAsset.CopyTo(compiledBytes);
+        Assert(compiledBytes.ToArray().SequenceEqual(File.ReadAllBytes(Path.Combine(sourceRoot, "MFAAvalonia", "Assets", fileName))),
+            "compiled Avalonia asset differs from source: " + uri);
+    }
+    Console.WriteLine("Compiled branding PNG and ICO match source assets through Avalonia URI loading");
+    using var reader = new BinaryReader(new MemoryStream(originalIcon));
+    Assert(reader.ReadUInt16() == 0 && reader.ReadUInt16() == 1 && reader.ReadUInt16() == 7,
+        "full ICO must retain all seven sizes");
+    var sizes = new List<int>();
+    for (var index = 0; index < 7; index++)
+    {
+        var width = reader.ReadByte();
+        var height = reader.ReadByte();
+        Assert(width == height, "ICO frame must stay square");
+        sizes.Add(width == 0 ? 256 : width);
+        reader.ReadBytes(6);
+        var frameLength = reader.ReadUInt32();
+        var frameOffset = reader.ReadUInt32();
+        if (width == 64)
+            Assert(originalIcon.AsSpan((int)frameOffset, (int)frameLength).SequenceEqual(
+                    File.ReadAllBytes(Path.Combine(sourceRoot, "MFAAvalonia", "Assets", "maabangdream-icon.png"))),
+                "title and updater bitmap must be the unchanged full 64px ICO frame");
+    }
+    Assert(sizes.Order().SequenceEqual(new[] { 16, 24, 32, 48, 64, 128, 256 }), "ICO frame sizes changed");
+    var view = System.Xml.Linq.XDocument.Load(Path.Combine(sourceRoot, "MFAAvalonia", "Views", "Windows", "RootView.axaml"));
+    var image = view.Descendants().Single(node => node.Name.LocalName == "SukiWindow.LogoContent").Elements().Single();
+    Assert((string?)image.Attribute("Width") == "32" && (string?)image.Attribute("Height") == "32"
+        && (string?)image.Attribute("Stretch") == "Uniform"
+        && (string?)image.Attribute("RenderOptions.BitmapInterpolationMode") == "HighQuality",
+        "title logo must retain its proportions with high-quality 32px scaling");
+    var updater = System.Xml.Linq.XDocument.Load(Path.Combine(sourceRoot, "MFAUpdater", "MFAUpdater.csproj"));
+    Assert(updater.Descendants().Single(node => node.Name.LocalName == "ApplicationIcon").Value == "..\\MFAAvalonia\\Assets\\logo.ico",
+        "updater executable must share the full application ICO");
+    foreach (var (name, path) in new[] { ("logo.ico", "..\\MFAAvalonia\\Assets\\logo.ico"), ("brand.png", "..\\MFAAvalonia\\Assets\\maabangdream-icon.png") })
+        Assert(updater.Descendants().Any(node => node.Name.LocalName == "EmbeddedResource"
+            && (string?)node.Attribute("Include") == path && (string?)node.Attribute("Link") == name),
+            "updater embedded branding must keep its name and full artwork: " + name);
 }
 
 static void NativeGitHubUpdaterSelectsPortablePackageSafely()
