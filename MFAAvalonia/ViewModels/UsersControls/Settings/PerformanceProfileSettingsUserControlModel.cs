@@ -44,6 +44,18 @@ public sealed partial class PerformanceProfileSettingsUserControlModel : ViewMod
     public ObservableCollection<PerformanceProfileItem> Profiles { get; } = [];
     public ObservableCollection<ArtifactLocationItem> ArtifactLocations { get; } = [];
 
+    public bool PerformanceLogRetentionEnabled
+    {
+        get => PerformanceLogRetentionPreference.Enabled;
+        set
+        {
+            if (PerformanceLogRetentionPreference.TrySave(value))
+                PerformanceLogRetention.Shared.SettingChanged(value);
+            else StatusText = "演出日志自动清理设置保存失败，已保留原设置；配置异常时暂停自动清理。";
+            OnPropertyChanged();
+        }
+    }
+
     [ObservableProperty] private string _difficulty = "Easy";
     [ObservableProperty] private PerformanceProfileItem? _selectedProfile;
     [ObservableProperty] private string _selectionText = "尚未加载";

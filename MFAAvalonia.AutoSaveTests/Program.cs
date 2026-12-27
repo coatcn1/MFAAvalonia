@@ -1789,6 +1789,12 @@ if (args.Contains("--high-resolution"))
     return;
 }
 
+if (args.Contains("--performance-log-retention"))
+{
+    await PerformanceLogRetentionTests.RunAsync();
+    return;
+}
+
 if (args.Contains("--score-forecast-child"))
 {
     await ScoreForecastTests.ChildAsync(args.Last());
@@ -1868,6 +1874,7 @@ AdbEndpointGuardKeepsSnapshotAndRetryBoundToTheMainRoute();
 AdbEndpointGuardKeepsLdInputOnSelectedProcess();
 AdbEndpointGuardReadsWindowsPortOwner();
 await CatalogMaintenanceTests.RunAsync();
+await PerformanceLogRetentionTests.RunAsync();
 await DebouncesToLatestChangeAsync();
 await SerializesChangesArrivingDuringSaveAsync();
 await RetriesOnceAsync();
