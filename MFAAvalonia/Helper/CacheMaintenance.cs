@@ -52,7 +52,7 @@ public static class CacheMaintenance
                                                 && IsChildOf(path, other))).ToArray();
     }
 
-    private static string ValidateTarget(string path, string[] suffix)
+    internal static string ValidateTarget(string path, string[] suffix)
     {
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))
             throw new InvalidDataException("缓存目录必须是规范绝对路径");
@@ -78,7 +78,7 @@ public static class CacheMaintenance
     private static bool IsChildOf(string path, string root) => path.StartsWith(
         root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
-    private static void RejectLinkedAncestors(string path)
+    internal static void RejectLinkedAncestors(string path)
     {
         for (var current = new DirectoryInfo(path); current != null; current = current.Parent)
             if (current.Exists && (current.Attributes & FileAttributes.ReparsePoint) != 0)
