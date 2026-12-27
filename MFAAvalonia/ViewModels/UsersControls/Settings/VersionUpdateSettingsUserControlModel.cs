@@ -20,6 +20,12 @@ namespace MFAAvalonia.ViewModels.UsersControls.Settings;
 
 public partial class VersionUpdateSettingsUserControlModel : ViewModelBase
 {
+    public bool IsDevelopmentBuild => DevelopmentUpdatePolicy.IsDevelopmentBuild;
+    public bool AllowsPortableUpdates => DevelopmentUpdatePolicy.AllowsPortableUpdates;
+    public string DevelopmentUpdateMessage => DevelopmentUpdatePolicy.DevelopmentMessage;
+    public string DevelopmentSynchronizationText => DevelopmentBuildInfo.Current.SynchronizationText;
+    public string ResourceDisplayVersion => DevelopmentBuildInfo.GetResourceDisplayVersion(ResourceVersion);
+
     [ObservableProperty] private bool _showLocalPackageUpdate;
 
     public enum UpdateProxyType
@@ -57,6 +63,11 @@ public partial class VersionUpdateSettingsUserControlModel : ViewModelBase
 
     public void RefreshDebugActionsVisibility()
     {
+        if (!AllowsPortableUpdates)
+        {
+            ShowLocalPackageUpdate = false;
+            return;
+        }
         if (ConfigurationManager.Current.TryGetValue<bool>("Debug", out var debugValue))
         {
             ShowLocalPackageUpdate = debugValue;
@@ -189,6 +200,7 @@ public partial class VersionUpdateSettingsUserControlModel : ViewModelBase
     partial void OnResourceVersionChanged(string value)
     {
         ShowResourceVersion = !string.IsNullOrWhiteSpace(value);
+        OnPropertyChanged(nameof(ResourceDisplayVersion));
     }
 
     public ObservableCollection<LocalizationViewModel> DownloadSourceList
@@ -309,6 +321,9 @@ public partial class VersionUpdateSettingsUserControlModel : ViewModelBase
     [RelayCommand]
     private async Task UpdateResourceFromLocalPackage()
     {
+        // 本地包入口在打开文件选择器之前拒绝，隐藏按钮不能代替入口保护。
+        if (!AllowsPortableUpdates)
+            return;
         var storageProvider = Instances.StorageProvider;
         if (storageProvider == null)
         {
@@ -357,6 +372,8 @@ public partial class VersionUpdateSettingsUserControlModel : ViewModelBase
     [RelayCommand]
     private void QueryCdkTime()
     {
+        if (!AllowsPortableUpdates)
+            return;
         CdkExpiredTime = 0;
         CdkTextVisible = false;
         VersionChecker.CheckCDKAsync();

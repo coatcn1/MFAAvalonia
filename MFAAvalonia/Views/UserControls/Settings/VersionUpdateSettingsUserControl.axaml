@@ -20,6 +20,13 @@
         <settings:VersionUpdateSettingsUserControlModel />
     </Design.DataContext>
     <StackPanel Spacing="15">
+        <suki:GlassCard x:Name="DevelopmentUpdateCard" Padding="25,15,25,15" IsVisible="{Binding IsDevelopmentBuild}">
+            <StackPanel Spacing="10">
+                <TextBlock Text="开发版" FontSize="16" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding DevelopmentUpdateMessage}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding DevelopmentSynchronizationText}" TextWrapping="Wrap" />
+            </StackPanel>
+        </suki:GlassCard>
         <suki:GlassCard x:Name="DebugLocalPackageCard" Padding="25,15,25,15" IsVisible="{Binding ShowLocalPackageUpdate}">
             <StackPanel Spacing="12">
                 <TextBlock
@@ -35,7 +42,7 @@
                     Padding="16,8" />
             </StackPanel>
         </suki:GlassCard>
-        <suki:GlassCard Padding="25,15,25,15">
+        <suki:GlassCard x:Name="InstalledVersionsCard" Padding="25,15,25,15">
             <StackPanel Spacing="20">
                 <DockPanel>
                     <TextBlock
@@ -56,7 +63,7 @@
                         DockPanel.Dock="Right" Cursor="Hand" PointerPressed="CopyVersion"
                         HorizontalAlignment="Center"
                         ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.CopyToClipboard}}"
-                        Text="{Binding ResourceVersion}" />
+                        Text="{Binding ResourceDisplayVersion}" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
                         <TextBlock
                             FontSize="16"
@@ -83,6 +90,7 @@
         </suki:GlassCard>
         <suki:GlassCard Padding="25,15,25,15">
             <StackPanel Spacing="10">
+                <StackPanel x:Name="PortableUpdateSourceSettings" Spacing="10" IsVisible="{Binding AllowsPortableUpdates}">
                 <DockPanel IsVisible="False">
                     <ComboBox
                         DockPanel.Dock="Right"
@@ -213,7 +221,8 @@
                         </Button>
                     </WrapPanel>
                 </Grid>
-                <Grid>
+                </StackPanel>
+                <Grid x:Name="SharedProxySettings">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
@@ -244,7 +253,7 @@
                 </Grid>
             </StackPanel>
         </suki:GlassCard>
-        <suki:GlassCard Padding="25,15,25,15">
+        <suki:GlassCard x:Name="PortableUpdateTogglesCard" Padding="25,15,25,15" IsVisible="{Binding AllowsPortableUpdates}">
             <StackPanel Spacing="15">
                 <DockPanel>
                     <ToggleSwitch
@@ -293,7 +302,7 @@
                 </DockPanel>
             </StackPanel>
         </suki:GlassCard>
-        <suki:GlassCard Padding="25,15,25,15">
+        <suki:GlassCard x:Name="PortableUpdateActionsCard" Padding="25,15,25,15" IsVisible="{Binding AllowsPortableUpdates}">
             <StackPanel Spacing="15">
                 <DockPanel IsVisible="False">
                     <Button

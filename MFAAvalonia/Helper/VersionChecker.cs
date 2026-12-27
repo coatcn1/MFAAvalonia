@@ -223,6 +223,9 @@ public static class VersionChecker
 
     public static void Check()
     {
+        if (!DevelopmentUpdatePolicy.AllowsPortableUpdates)
+            return;
+
         var config = new
         {
             AutoUpdateResource = ConfigurationManager.Current.GetValue(ConfigurationKeys.EnableAutoUpdateResource, false),
@@ -256,7 +259,12 @@ public static class VersionChecker
             () => ToastNotification.Show("自动更新时发生错误！"), "启动检测");
     }
 
-    public static void CheckCDKAsync() => TaskManager.RunTaskAsync(() => CheckForCDK(Instances.VersionUpdateSettingsUserControlModel.DownloadSourceIndex == 0), name: "查询CDK剩余时间");
+    public static void CheckCDKAsync()
+    {
+        if (!DevelopmentUpdatePolicy.AllowsPortableUpdates)
+            return;
+        TaskManager.RunTaskAsync(() => CheckForCDK(Instances.VersionUpdateSettingsUserControlModel.DownloadSourceIndex == 0), name: "查询CDK剩余时间");
+    }
 
     private static bool SupportsSelectedResourceUpdateSource()
     {
@@ -267,15 +275,47 @@ public static class VersionChecker
         LoggerHelper.Info("跳过启动资源版本检查：当前资源未声明 RID，不支持 Mirror 更新源。");
         return false;
     }
-    public static void CheckMFAVersionAsync() => TaskManager.RunTaskAsync(async () => await CheckForMFAUpdatesAsync(Instances.VersionUpdateSettingsUserControlModel.DownloadSourceIndex == 0), name: "检测MFA版本");
-    public static void CheckResourceVersionAsync() => TaskManager.RunTaskAsync(async () => await CheckForResourceUpdatesAsync(Instances.VersionUpdateSettingsUserControlModel.DownloadSourceIndex == 0), name: "检测资源版本");
-    public static void UpdateResourceAsync(string
-        currentVersion = "") => TaskManager.RunTaskAsync(() => UpdateResource(Instances.VersionUpdateSettingsUserControlModel.DownloadSourceIndex == 0, currentVersion: currentVersion), name: "更新MFA");
-    public static void UpdateResourceFromLocalPackageAsync(string packagePath, string currentVersion = "") =>
-        TaskManager.RunTaskAsync(() => UpdateResource(false, currentVersion: currentVersion, localPackagePath: packagePath), name: "本地更新包更新");
-    public static void UpdateMFAAsync() => TaskManager.RunTaskAsync(() => UpdateMFA(Instances.VersionUpdateSettingsUserControlModel.DownloadSourceIndex == 0), name: "更新资源");
+    public static void CheckMFAVersionAsync()
+    {
+        if (!DevelopmentUpdatePolicy.AllowsPortableUpdates)
+            return;
+        TaskManager.RunTaskAsync(async () => await CheckForMFAUpdatesAsync(Instances.VersionUpdateSettingsUserControlModel.DownloadSourceIndex == 0), name: "检测MFA版本");
+    }
 
-    public static void UpdateMaaFwAsync() => TaskManager.RunTaskAsync(() => UpdateMaaFw(), name: "更新MaaFw");
+    public static void CheckResourceVersionAsync()
+    {
+        if (!DevelopmentUpdatePolicy.AllowsPortableUpdates)
+            return;
+        TaskManager.RunTaskAsync(async () => await CheckForResourceUpdatesAsync(Instances.VersionUpdateSettingsUserControlModel.DownloadSourceIndex == 0), name: "检测资源版本");
+    }
+
+    public static void UpdateResourceAsync(string currentVersion = "")
+    {
+        if (!DevelopmentUpdatePolicy.AllowsPortableUpdates)
+            return;
+        TaskManager.RunTaskAsync(() => UpdateResource(Instances.VersionUpdateSettingsUserControlModel.DownloadSourceIndex == 0, currentVersion: currentVersion), name: "更新MFA");
+    }
+
+    public static void UpdateResourceFromLocalPackageAsync(string packagePath, string currentVersion = "")
+    {
+        if (!DevelopmentUpdatePolicy.AllowsPortableUpdates)
+            return;
+        TaskManager.RunTaskAsync(() => UpdateResource(false, currentVersion: currentVersion, localPackagePath: packagePath), name: "本地更新包更新");
+    }
+
+    public static void UpdateMFAAsync()
+    {
+        if (!DevelopmentUpdatePolicy.AllowsPortableUpdates)
+            return;
+        TaskManager.RunTaskAsync(() => UpdateMFA(Instances.VersionUpdateSettingsUserControlModel.DownloadSourceIndex == 0), name: "更新资源");
+    }
+
+    public static void UpdateMaaFwAsync()
+    {
+        if (!DevelopmentUpdatePolicy.AllowsPortableUpdates)
+            return;
+        TaskManager.RunTaskAsync(() => UpdateMaaFw(), name: "更新MaaFw");
+    }
 
     private static void AddResourceCheckTask()
     {
@@ -333,6 +373,8 @@ public static class VersionChecker
     }
     public static void CheckForCDK(bool isGithub = true)
     {
+        if (!DevelopmentUpdatePolicy.AllowsPortableUpdates)
+            return;
         if (isGithub) return;
         try
         {
@@ -345,6 +387,8 @@ public static class VersionChecker
 
     public static async Task CheckForResourceUpdatesAsync(bool isGithub = true)
     {
+        if (!DevelopmentUpdatePolicy.AllowsPortableUpdates)
+            return;
         Instances.RootViewModel.SetUpdating(true);
         var url = MaaProcessor.Interface?.Github ?? MaaProcessor.Interface?.Url ?? string.Empty;
 
@@ -436,6 +480,8 @@ public static class VersionChecker
 
     public static async Task CheckForMFAUpdatesAsync(bool isGithub = true)
     {
+        if (!DevelopmentUpdatePolicy.AllowsPortableUpdates)
+            return;
         try
         {
             Instances.RootViewModel.SetUpdating(true);
@@ -497,6 +543,8 @@ public static class VersionChecker
 
     public async static Task UpdateResource(bool isGithub = true, bool closeDialog = false, bool noDialog = false, Action action = null, string currentVersion = "", string? localPackagePath = null)
     {
+        if (!DevelopmentUpdatePolicy.AllowsPortableUpdates)
+            return;
         shouldShowToast = false;
         Instances.RootViewModel.SetUpdating(true);
         var debugEnabled = IsEnvEnabled(ResourceUpdateDebugEnv);
@@ -1172,8 +1220,12 @@ public static class VersionChecker
         CancellationToken cancellationToken = default,
         bool skipCoreApplicationFiles = false)
     {
+        if (!DevelopmentUpdatePolicy.AllowsPortableUpdates)
+            return;
         // 1. 参数合法性验证（保持原有逻辑，空路径/源目录不存在直接返回）
         if (string.IsNullOrWhiteSpace(newPath) || string.IsNullOrWhiteSpace(oldPath) || !Directory.Exists(newPath))
+            return;
+        if (DevelopmentUpdatePolicy.IsProtectedUpdateTarget(oldPath))
             return;
 
         // 2. 统计源目录总文件数（用于进度条初始化）
@@ -1223,6 +1275,9 @@ public static class VersionChecker
         bool continueOnCopyFailure = false,
         bool skipRunningExecutable = false)
     {
+        if (!DevelopmentUpdatePolicy.AllowsPortableUpdates
+            || DevelopmentUpdatePolicy.IsProtectedUpdateTarget(installTargetRootOverride ?? AppPaths.InstallRoot))
+            return;
         if (string.IsNullOrWhiteSpace(sourceRoot) || !Directory.Exists(sourceRoot))
             return;
 
@@ -1568,6 +1623,8 @@ public static class VersionChecker
 
     public async static Task UpdateMFA(bool isGithub, bool noDialog = false)
     {
+        if (!DevelopmentUpdatePolicy.AllowsPortableUpdates)
+            return;
         Instances.RootViewModel.SetUpdating(true);
         ProgressBar? progress = null;
         TextBlock? textBlock = null;
@@ -2031,6 +2088,8 @@ public static class VersionChecker
 
     public async static Task UpdateMaaFw()
     {
+        if (!DevelopmentUpdatePolicy.AllowsPortableUpdates)
+            return;
         Instances.RootViewModel.SetUpdating(true);
         ProgressBar? progress = null;
         TextBlock? textBlock = null;
@@ -2155,6 +2214,8 @@ public static class VersionChecker
         VersionType? versionTypeOverride = null,
         HttpClient? webFallbackHttpClient = null)
     {
+        if (!DevelopmentUpdatePolicy.AllowsPortableUpdates)
+            return (string.Empty, string.Empty, string.Empty);
         var versionType = versionTypeOverride ?? (repo.Equals("MFAAvalonia", StringComparison.OrdinalIgnoreCase)
             ? Instances.VersionUpdateSettingsUserControlModel.UIUpdateChannelIndex.ToVersionType()
             : Instances.VersionUpdateSettingsUserControlModel.ResourceUpdateChannelIndex.ToVersionType());

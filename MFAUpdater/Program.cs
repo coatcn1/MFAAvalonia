@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using MFAAvalonia.Helper;
 
 public class Program
 {
@@ -51,6 +52,9 @@ public class Program
     {
         var headless = args.Contains("--no-progress", StringComparer.OrdinalIgnoreCase);
         args = args.Where(arg => !arg.Equals("--no-progress", StringComparison.OrdinalIgnoreCase)).ToArray();
+        // 必须先于进度窗口和更新线程执行，外部更新器也不能覆盖开发安装。
+        if (RejectDevelopmentUpdate(args))
+            return;
         if (OperatingSystem.IsWindows() && args.FirstOrDefault() == "--apply-package" && !headless)
         {
             var themeIndex = Array.FindIndex(args, arg => arg.Equals("--theme", StringComparison.OrdinalIgnoreCase));
@@ -106,11 +110,43 @@ public class Program
         }
     }
 
+    private static bool RejectDevelopmentUpdate(string[] args)
+    {
+        if (args.FirstOrDefault()?.Equals("--version", StringComparison.OrdinalIgnoreCase) == true)
+            return false;
+
+        var blocked = DevelopmentUpdatePolicy.IsDevelopmentBuild;
+        var targetIndex = Array.FindLastIndex(args, arg => arg.Equals("--target", StringComparison.OrdinalIgnoreCase));
+        var target = targetIndex >= 0 && targetIndex + 1 < args.Length
+            ? args[targetIndex + 1]
+            : args.Length >= 2 && !args[0].StartsWith("--", StringComparison.Ordinal) ? args[1] : null;
+        if (!blocked && target != null)
+        {
+            try
+            {
+                // 与旧入口的引号处理及程序目录相对路径语义保持一致。
+                target = target.Replace("\\\"", "\"").Replace("\"", "");
+                blocked = DevelopmentUpdatePolicy.IsProtectedUpdateTarget(Path.GetFullPath(target, AppContext.BaseDirectory));
+            }
+            catch (ArgumentException) { }
+            catch (NotSupportedException) { }
+        }
+        if (!blocked)
+            return false;
+
+        FailureMessage = DevelopmentUpdatePolicy.DevelopmentMessage;
+        Console.Error.WriteLine(FailureMessage);
+        Environment.ExitCode = 1;
+        return true;
+    }
+
     private static void HandlePortablePackageUpdate(string[] args)
     {
         var options = ParsePortablePackageArguments(args);
         var source = Path.GetFullPath(options["--apply-package"]);
         var target = Path.GetFullPath(options["--target"]);
+        if (DevelopmentUpdatePolicy.IsProtectedUpdateTarget(target))
+            throw new InvalidOperationException(DevelopmentUpdatePolicy.DevelopmentMessage);
         var launcher = options["--launcher"];
         var manifestName = options["--manifest"];
         if (!int.TryParse(options["--parent-pid"], out var parentPid) || parentPid <= 0)

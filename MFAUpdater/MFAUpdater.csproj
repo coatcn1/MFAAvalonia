@@ -25,6 +25,7 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+      <Compile Include="..\MFAAvalonia\Helper\DevelopmentUpdatePolicy.cs" Link="DevelopmentUpdatePolicy.cs" />
 	  <PackageReference Include="Avalonia.Win32" Version="11.3.12" />
 	  <PackageReference Include="Avalonia.Skia" Version="11.3.12" />
 	  <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.12" />

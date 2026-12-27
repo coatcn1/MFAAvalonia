@@ -371,13 +371,15 @@ public partial class RootView : SukiWindow
                     });
 
                     await Task.Delay(300);
-                    VersionChecker.Check();
+                    if (DevelopmentUpdatePolicy.AllowsPortableUpdates)
+                        VersionChecker.Check();
                     if (!string.IsNullOrWhiteSpace(MaaProcessor.Interface?.Welcome))
                         await AnnouncementViewModel.AddAnnouncementAsync(MaaProcessor.Interface.Welcome, projectDir: AppPaths.DataRoot);
-                    // 本次先展示更新完成；尚未阅读的新公告留到下次启动或手动查看。
-                    if (!VersionChecker.ShowPendingResourceChangelogAfterSuccessfulUpdate())
+                    // 便携版优先展示更新完成；开发版只检查公告，不消费便携更新凭据。
+                    if (!DevelopmentUpdatePolicy.AllowsPortableUpdates
+                        || !VersionChecker.ShowPendingResourceChangelogAfterSuccessfulUpdate())
                         await AnnouncementViewModel.CheckAnnouncement();
-                }, name: "公告和最新版本检测");
+                }, name: DevelopmentUpdatePolicy.IsDevelopmentBuild ? "公告检查" : "公告和最新版本检测");
             }
             else
             {
