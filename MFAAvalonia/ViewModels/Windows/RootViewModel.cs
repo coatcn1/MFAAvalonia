@@ -150,6 +150,8 @@ public partial class RootViewModel : ViewModelBase
     [RelayCommand]
     private void TryUpdate()
     {
+        if (!DevelopmentUpdatePolicy.AllowsPortableUpdates)
+            return;
         TempResourceUpdateAction?.Invoke();
     }
     
@@ -218,6 +220,12 @@ public partial class RootViewModel : ViewModelBase
 
     public void ShowResourceVersion(string version)
     {
+        if (DevelopmentUpdatePolicy.IsDevelopmentBuild)
+        {
+            // 顶栏已有开发版标签；缺元数据时留空，避免重复标签和旧发布版号。
+            ResourceVersion = DevelopmentBuildInfo.Current.RevisionText;
+            return;
+        }
         version = version.StartsWith("v") ? version : "v" + version;
         ResourceVersion = version;
     }

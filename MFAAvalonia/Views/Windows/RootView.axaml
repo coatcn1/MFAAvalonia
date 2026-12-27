@@ -40,6 +40,9 @@
     </suki:SukiWindow.Styles>
     <suki:SukiWindow.NonClientAreaContent>
         <StackPanel Orientation="Horizontal" Spacing="5">
+            <TextBlock x:Name="DevelopmentBuildLabel" Text="开发版" VerticalAlignment="Center"
+                       FontWeight="SemiBold" Foreground="{DynamicResource SukiPrimaryColor}"
+                       IsVisible="{x:Static helper:DevelopmentUpdatePolicy.IsDevelopmentBuild}" />
             <Button HorizontalAlignment="Left" VerticalContentAlignment="Center" VerticalAlignment="Center"
                     Classes="Basic" Cursor="Hand" Command="{Binding TryUpdateCommand}" IsHitTestVisible="True"
                     IsVisible="{Binding WindowUpdateInfo, Converter={x:Static avaConverters:StringConverters.IsNotNullOrEmpty}}">

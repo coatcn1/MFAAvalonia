@@ -109,7 +109,7 @@ public partial class SettingsViewModel : ViewModelBase
         var resourceIdentifier = LanguageHelper.GetLocalizedString(maaInterface.Label ?? string.Empty);
         ResourceProjectName = resourceName;
         ResourceProjectIdentifier = resourceIdentifier.Equals(resourceName, StringComparison.Ordinal) ? string.Empty : resourceIdentifier;
-        ResourceProjectVersion = LanguageHelper.GetLocalizedString(maaInterface.Version ?? string.Empty);
+        ResourceProjectVersion = DevelopmentBuildInfo.GetResourceDisplayVersion(LanguageHelper.GetLocalizedString(maaInterface.Version ?? string.Empty));
         HasResourceProjectIdentifier = !string.IsNullOrWhiteSpace(ResourceProjectIdentifier);
         HasResourceProjectVersion = !string.IsNullOrWhiteSpace(ResourceProjectVersion);
         // 先清空上一份资源的异步内容，避免加载期间把旧项目说明误显示为当前项目说明。

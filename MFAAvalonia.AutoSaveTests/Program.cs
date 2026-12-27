@@ -1789,6 +1789,18 @@ if (args.Contains("--high-resolution"))
     return;
 }
 
+if (args.Contains("--development-update-child"))
+{
+    await DevelopmentUpdateTests.ChildAsync(args.Last());
+    return;
+}
+
+if (args.Contains("--development-update"))
+{
+    await DevelopmentUpdateTests.RunAsync();
+    return;
+}
+
 if (args.Contains("--performance-log-retention"))
 {
     await PerformanceLogRetentionTests.RunAsync();
@@ -1866,6 +1878,7 @@ if (args.Contains("--power-lifecycle"))
 }
 
 await MaaFrameworkLoggingTests.RunAsync();
+await DevelopmentUpdateTests.RunAsync();
 AdbEndpointGuardDefaultsToEnabledAndHonoursExplicitDisable();
 await ScoreForecastTests.RunAsync();
 await AdbRouteReconnectTests.RunAsync();

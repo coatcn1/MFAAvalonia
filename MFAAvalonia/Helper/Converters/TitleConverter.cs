@@ -21,6 +21,8 @@ public class TitleConverter : MarkupExtension, IMultiValueConverter
         var resourceName = SafeGetValue<string>(values, 4);
         var resourceVersion = SafeGetValue<string>(values, 5);
         var isResourceVisible = SafeGetValue<bool>(values, 6);
+        if (DevelopmentUpdatePolicy.IsDevelopmentBuild)
+            resourceVersion = DevelopmentBuildInfo.Current.BuildLabel;
 
         var result = $"{appName} {appVersion}";
         // 主逻辑
@@ -29,6 +31,8 @@ public class TitleConverter : MarkupExtension, IMultiValueConverter
 
         if (isResourceVisible && !string.IsNullOrEmpty(resourceName))
             result = $"{appName} {appVersion} | {resourceName} {resourceVersion}";
+        else if (DevelopmentUpdatePolicy.IsDevelopmentBuild)
+            result += $" | {DevelopmentBuildInfo.Current.BuildLabel}";
         return result;
     }
 

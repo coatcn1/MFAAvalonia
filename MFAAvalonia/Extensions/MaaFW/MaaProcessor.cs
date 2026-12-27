@@ -2748,8 +2748,10 @@ public class MaaProcessor
             LoggerHelper.Error("获取 MaaFramework 版本失败", e);
         }
 
-        // Log all version information
-        LoggerHelper.Info($"资源版本：{_tempResourceVersion}");
+        // 显示开发部署快照，原始接口版本仍用于协议和历史更新说明。
+        LoggerHelper.Info($"资源版本：{DevelopmentBuildInfo.GetResourceDisplayVersion(_tempResourceVersion)}");
+        if (DevelopmentUpdatePolicy.IsDevelopmentBuild)
+            LoggerHelper.Info(DevelopmentBuildInfo.Current.SynchronizationText);
         LoggerHelper.Info($"MaaFramework 版本：{frameworkVersion}");
     }
 
@@ -3867,7 +3869,7 @@ public class MaaProcessor
                 await TaskManager.RunTaskAsync(async () => await RunScript("Post-script"), token: token, name: "启动附加结束脚本");
             }));
         }
-        if (checkUpdate)
+        if (checkUpdate && DevelopmentUpdatePolicy.AllowsPortableUpdates)
         {
             TaskQueue.Enqueue(CreateMFATask(LangKeys.CheckUpdate.ToLocalization(), async () =>
             {
