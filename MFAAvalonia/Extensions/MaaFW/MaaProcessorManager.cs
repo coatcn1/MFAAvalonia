@@ -220,63 +220,7 @@ public sealed class MaaProcessorManager
     private static bool TryValidateInstanceFile(string instanceId, out string reason)
     {
         var filePath = Path.Combine(InstanceConfiguration.InstancesDir, $"{instanceId}.json");
-        reason = string.Empty;
-
-        try
-        {
-            if (!File.Exists(filePath))
-            {
-                reason = "实例文件不存在";
-                return false;
-            }
-
-            var json = File.ReadAllText(filePath);
-            if (string.IsNullOrWhiteSpace(json))
-            {
-                reason = "实例文件为空";
-                return false;
-            }
-
-            var token = JToken.Parse(json);
-            if (token is not JObject root)
-            {
-                reason = "实例文件根节点不是 JSON 对象";
-                return false;
-            }
-
-            if (root.TryGetValue(ConfigurationKeys.InstanceName, out var instanceNameToken)
-                && instanceNameToken.Type is not JTokenType.String and not JTokenType.Null)
-            {
-                reason = $"{ConfigurationKeys.InstanceName} 字段类型无效: {instanceNameToken.Type}";
-                return false;
-            }
-
-            if (root.TryGetValue(ConfigurationKeys.TaskItems, out var taskItemsToken)
-                && taskItemsToken.Type is not JTokenType.Array and not JTokenType.Null)
-            {
-                reason = $"{ConfigurationKeys.TaskItems} 字段类型无效: {taskItemsToken.Type}";
-                return false;
-            }
-
-            if (root.TryGetValue(ConfigurationKeys.CurrentTasks, out var currentTasksToken)
-                && currentTasksToken.Type is not JTokenType.Array and not JTokenType.Null)
-            {
-                reason = $"{ConfigurationKeys.CurrentTasks} 字段类型无效: {currentTasksToken.Type}";
-                return false;
-            }
-
-            return true;
-        }
-        catch (JsonException ex)
-        {
-            reason = $"JSON 解析失败: {ex.Message}";
-            return false;
-        }
-        catch (Exception ex)
-        {
-            reason = $"读取实例文件失败: {ex.Message}";
-            return false;
-        }
+        return InstanceConfiguration.TryLoadInstanceData(filePath, out _, out reason) == JsonHelper.JsonLoadStatus.Success;
     }
 
     private static bool IsBootstrapDefaultInstance(string instanceId)
@@ -291,16 +235,14 @@ public sealed class MaaProcessorManager
             if (token is not JObject root)
                 return false;
 
-            if (root.TryGetValue(ConfigurationKeys.InstanceName, out var instanceNameToken)
-                && !string.IsNullOrWhiteSpace(instanceNameToken?.ToString()))
+            // 只清理明确的空占位字段；连接、运行设置和未知扩展字段都属于用户数据。
+            foreach (var property in root.Properties())
             {
-                return false;
-            }
-
-            if (root.TryGetValue(ConfigurationKeys.TaskItems, out var taskItemsToken)
-                && taskItemsToken.Type == JTokenType.Array
-                && taskItemsToken.HasValues)
-            {
+                if (property.Name == ConfigurationKeys.InstanceName
+                    && (property.Value.Type == JTokenType.Null
+                        || property.Value.Type == JTokenType.String && string.IsNullOrWhiteSpace(property.Value.ToString()))) continue;
+                if (property.Name == ConfigurationKeys.TaskItems
+                    && property.Value.Type == JTokenType.Array && !property.Value.HasValues) continue;
                 return false;
             }
 
@@ -445,7 +387,10 @@ public sealed class MaaProcessorManager
             Directory.CreateDirectory(instancesDir);
 
         // 第一步：如果当前活跃配置不是 Default，先把 mfa_xx.json 挪到 config.json
-        MigrateActiveConfig(configDir);
+        if (!MigrateActiveConfig(configDir)) return;
+        // 全局源配置未读成功时不迁移，避免后续清理把保留在磁盘上的键覆盖掉。
+        if (!TryReadMigrationData(Path.Combine(configDir, $"{ConfigurationManager.Current.FileName}.json"), out var source)) return;
+        ConfigurationManager.Current.SetConfig(source);
 
         // 第二步：从 config.json 中提取已有的 Instance.{id}.* scoped keys 到独立文件
         MigrateScopedKeysToFiles(instancesDir);
@@ -464,60 +409,87 @@ public sealed class MaaProcessorManager
     }
 
     /// <summary>
-    /// 如果当前活跃配置是 mfa_xx.json，将其内容合并到 config.json 并删除
+    /// 如果当前活跃配置是 mfa_xx.json，将其内容合并到 config.json 并归档原文件
     /// </summary>
-    private void MigrateActiveConfig(string configDir)
+    private bool MigrateActiveConfig(string configDir)
     {
         var configName = ConfigurationManager.ConfigName;
-        if (string.IsNullOrEmpty(configName)
-            || configName.Equals("Default", StringComparison.OrdinalIgnoreCase))
-            return;
-
+        if (string.IsNullOrEmpty(configName) || configName.Equals("Default", StringComparison.OrdinalIgnoreCase))
+            return true;
         var activeFileName = $"mfa_{configName}";
         var activeFilePath = Path.Combine(configDir, $"{activeFileName}.json");
-        if (!File.Exists(activeFilePath)) return;
-
         try
         {
-            LoggerHelper.Info($"[迁移] 当前活跃配置为 '{configName}'，将 {activeFileName}.json 合并到 config.json...");
-
-            var activeData = ConfigurationManager.Current.Config;
-
+            if (JsonHelper.TryLoadJson<Dictionary<string, object>>(activeFilePath, out var activeData, true)
+                != JsonHelper.JsonLoadStatus.Success) return false;
             var defaultConfig = ConfigurationManager.Configs.FirstOrDefault(c =>
                 c.Name.Equals("Default", StringComparison.OrdinalIgnoreCase));
+            if (defaultConfig == null) return false;
+            var targetPath = Path.Combine(configDir, $"{defaultConfig.FileName}.json");
+            if (!TryReadMigrationData(targetPath, out var merged)) return false;
+            foreach (var kvp in activeData) merged[kvp.Key] = kvp.Value;
+            if (!SaveMigrationData(targetPath, merged)) return false;
 
-            if (defaultConfig != null)
-            {
-                foreach (var kvp in activeData)
-                {
-                    defaultConfig.Config[kvp.Key] = kvp.Value;
-                }
-
-                JsonHelper.SaveConfig(
-                    defaultConfig.FileName,
-                    defaultConfig.Config,
-                    new MaaInterfaceSelectAdvancedConverter(false),
-                    new MaaInterfaceSelectOptionConverter(false));
-
-                ConfigurationManager.Current = defaultConfig;
-            }
-
+            // 目标完整提交后原样移动归档，保留未识别字段；归档失败仍保留原活跃配置供下次重试。
+            ArchiveLegacyConfig(activeFilePath);
+            defaultConfig.SetConfig(merged);
+            ConfigurationManager.Current = defaultConfig;
             var activeConfig = ConfigurationManager.Configs.FirstOrDefault(c =>
                 c.FileName.Equals(activeFileName, StringComparison.OrdinalIgnoreCase));
-            if (activeConfig != null)
-                ConfigurationManager.Configs.Remove(activeConfig);
-
-            File.Delete(activeFilePath);
-
+            if (activeConfig != null) ConfigurationManager.Configs.Remove(activeConfig);
             ConfigurationManager.ConfigName = "Default";
             ConfigurationManager.SetDefaultConfig("Default");
-
-            LoggerHelper.Info($"[迁移] 已将 {activeFileName}.json 合并到 config.json，DefaultConfig 已重置为 Default");
+            LoggerHelper.Info($"[迁移] 已将 {activeFileName}.json 合并到 config.json");
+            return true;
         }
         catch (Exception ex)
         {
-            LoggerHelper.Error($"[迁移] 合并活跃配置 {activeFileName} 失败", ex);
+            LoggerHelper.Error($"[迁移] 合并活跃配置 {activeFileName} 失败，保留源文件", ex);
+            return false;
         }
+    }
+
+    private static void ArchiveLegacyConfig(string sourcePath)
+    {
+        var archivePath = sourcePath + ".bak";
+        if (File.Exists(archivePath))
+            archivePath = sourcePath + "." + Guid.NewGuid().ToString("N") + ".bak";
+        // 同目录移动保留原始字节，且 .bak 不会再次参与旧配置扫描；移动时禁止覆盖已有备份。
+        File.Move(sourcePath, archivePath);
+    }
+
+    private static bool TryReadMigrationData(string path, out Dictionary<string, object> data)
+    {
+        var status = JsonHelper.TryLoadJson<Dictionary<string, object>>(path, out data, true);
+        if (status == JsonHelper.JsonLoadStatus.Failed) return false;
+        if (status == JsonHelper.JsonLoadStatus.Missing) data = new Dictionary<string, object>();
+        return true;
+    }
+
+    private static bool TryReadInstanceMigrationData(string path, out Dictionary<string, object> data)
+    {
+        var status = InstanceConfiguration.TryLoadInstanceData(path, out data, out _);
+        if (status == JsonHelper.JsonLoadStatus.Failed) return false;
+        if (status == JsonHelper.JsonLoadStatus.Missing) data = new Dictionary<string, object>();
+        return true;
+    }
+
+    private static bool SaveMigrationData(string path, Dictionary<string, object> data) =>
+        JsonHelper.TrySaveJson(path, data,
+            new MaaInterfaceSelectAdvancedConverter(false), new MaaInterfaceSelectOptionConverter(false));
+
+    private static bool MigrationValuesEqual(object left, object right) =>
+        JToken.DeepEquals(JToken.FromObject(left), JToken.FromObject(right));
+
+    private static bool RemoveMigratedKeys(Dictionary<string, object> config, IEnumerable<string> keys)
+    {
+        var cleaned = new Dictionary<string, object>(config);
+        foreach (var key in keys) cleaned.Remove(key);
+        var path = Path.Combine(AppPaths.ConfigDirectory, $"{ConfigurationManager.Current.FileName}.json");
+        if (!SaveMigrationData(path, cleaned)) return false;
+        // 清源失败时保留内存中的源键，后续常规保存和本次启动重试也不会丢失它们。
+        ConfigurationManager.Current.SetConfig(cleaned);
+        return true;
     }
 
     /// <summary>
@@ -550,7 +522,6 @@ public sealed class MaaProcessorManager
             if (key == "Name")
             {
                 instanceData[instanceId][ConfigurationKeys.InstanceName] = kvp.Value;
-                keysToRemove.Add(kvp.Key);
                 continue;
             }
 
@@ -558,7 +529,6 @@ public sealed class MaaProcessorManager
             if (!ConfigurationKeys.IsInstanceScoped(key)) continue;
 
             instanceData[instanceId][key] = kvp.Value;
-            keysToRemove.Add(kvp.Key);
         }
 
         if (instanceData.Count == 0) return;
@@ -579,11 +549,7 @@ public sealed class MaaProcessorManager
             }
 
             // 如果实例文件已存在，合并（不覆盖已有的）
-            var existingData = new Dictionary<string, object>();
-            if (File.Exists(instanceFilePath))
-            {
-                existingData = JsonHelper.LoadJson(instanceFilePath, new Dictionary<string, object>());
-            }
+            if (!TryReadInstanceMigrationData(instanceFilePath, out var existingData)) continue;
 
             foreach (var kvp in data)
             {
@@ -591,29 +557,18 @@ public sealed class MaaProcessorManager
                     existingData[kvp.Key] = kvp.Value;
             }
 
-            JsonHelper.SaveJson(
-                instanceFilePath,
-                existingData,
-                new MaaInterfaceSelectAdvancedConverter(false),
-                new MaaInterfaceSelectOptionConverter(false));
-
+            if (!SaveMigrationData(instanceFilePath, existingData)) continue;
+            keysToRemove.AddRange(config.Keys.Where(key =>
+                key.StartsWith($"Instance.{instanceId}.", StringComparison.Ordinal)
+                && (key == $"Instance.{instanceId}.Name"
+                    || ConfigurationKeys.IsInstanceScoped(key[($"Instance.{instanceId}.").Length..]))
+                && existingData.TryGetValue(key == $"Instance.{instanceId}.Name"
+                    ? ConfigurationKeys.InstanceName : key[($"Instance.{instanceId}.").Length..], out var savedValue)
+                && MigrationValuesEqual(savedValue, config[key])));
             LoggerHelper.Info($"[迁移] 已提取实例 {instanceId} 的配置到独立文件");
         }
 
-        // 从 config.json 中移除已迁移的 scoped keys
-        foreach (var key in keysToRemove)
-        {
-            config.Remove(key);
-        }
-
-        // 保存清理后的 config.json
-        JsonHelper.SaveConfig(
-            ConfigurationManager.Current.FileName,
-            config,
-            new MaaInterfaceSelectAdvancedConverter(false),
-            new MaaInterfaceSelectOptionConverter(false));
-
-        LoggerHelper.Info("[迁移] 已从 config.json 中清理 scoped keys");
+        if (keysToRemove.Count > 0) RemoveMigratedKeys(config, keysToRemove);
     }
 
     private static HashSet<string> GetReferencedLegacyInstanceIds()
@@ -652,51 +607,30 @@ public sealed class MaaProcessorManager
         var config = ConfigurationManager.Current.Config;
         var instanceFilePath = Path.Combine(instancesDir, "default.json");
 
-        var existingData = new Dictionary<string, object>();
-        if (File.Exists(instanceFilePath))
-        {
-            existingData = JsonHelper.LoadJson(instanceFilePath, new Dictionary<string, object>());
-        }
+        if (!TryReadInstanceMigrationData(instanceFilePath, out var existingData)) return;
 
         var keysToRemove = new List<string>();
         var migrated = false;
 
         foreach (var key in ConfigurationKeys.InstanceScopedKeys)
         {
-            // 只迁移实例文件中还没有的 key
-            if (existingData.ContainsKey(key)) continue;
-
-            if (config.TryGetValue(key, out var value))
+            if (!config.TryGetValue(key, out var value)) continue;
+            if (existingData.TryGetValue(key, out var savedValue))
             {
-                existingData[key] = value;
-                keysToRemove.Add(key);
-                migrated = true;
+                // 上次写入目标后清源失败时允许重试清理；不同值保留两边，不能猜用户取舍。
+                if (!MigrationValuesEqual(savedValue, value)) continue;
             }
+            else existingData[key] = value;
+            keysToRemove.Add(key);
+            migrated = true;
         }
 
         if (!migrated) return;
 
         LoggerHelper.Info($"[迁移] 将 {keysToRemove.Count} 个 plain keys 从 config.json 迁移到 default 实例文件...");
 
-        JsonHelper.SaveJson(
-            instanceFilePath,
-            existingData,
-            new MaaInterfaceSelectAdvancedConverter(false),
-            new MaaInterfaceSelectOptionConverter(false));
-
-        // 从 config.json 中移除已迁移的 plain keys
-        foreach (var key in keysToRemove)
-        {
-            config.Remove(key);
-        }
-
-        JsonHelper.SaveConfig(
-            ConfigurationManager.Current.FileName,
-            config,
-            new MaaInterfaceSelectAdvancedConverter(false),
-            new MaaInterfaceSelectOptionConverter(false));
-
-        LoggerHelper.Info("[迁移] plain keys 迁移完成");
+        if (!SaveMigrationData(instanceFilePath, existingData)) return;
+        RemoveMigratedKeys(config, keysToRemove);
     }
 
     /// <summary>
@@ -725,13 +659,8 @@ public sealed class MaaProcessorManager
 
             try
             {
-                var legacyData = JsonHelper.LoadJson(file, new Dictionary<string, object>());
-                if (legacyData.Count == 0)
-                {
-                    File.Delete(file);
-                    LoggerHelper.Info($"[迁移] 跳过空配置文件 {fileName}，已删除");
-                    continue;
-                }
+                if (!TryReadMigrationData(file, out var legacyData)) continue;
+                if (legacyData.Count == 0) continue;
 
                 var name = fileName.StartsWith("mfa_") ? fileName["mfa_".Length..] : fileName;
                 var instanceId = CreateUniqueId();
@@ -769,8 +698,7 @@ public sealed class MaaProcessorManager
 
                 if (instanceData.Count == 0)
                 {
-                    File.Delete(file);
-                    LoggerHelper.Info($"[迁移] 配置文件 {fileName} 无实例作用域数据，已删除");
+                    LoggerHelper.Info($"[迁移] 配置文件 {fileName} 无实例作用域数据，保留源文件");
                     continue;
                 }
 
@@ -779,11 +707,15 @@ public sealed class MaaProcessorManager
 
                 // 保存到实例独立文件（使用自定义转换器确保格式正确）
                 var instanceFilePath = Path.Combine(instancesDir, $"{instanceId}.json");
-                JsonHelper.SaveJson(
-                    instanceFilePath,
-                    instanceData,
-                    new MaaInterfaceSelectAdvancedConverter(false),
-                    new MaaInterfaceSelectOptionConverter(false));
+                if (!SaveMigrationData(instanceFilePath, instanceData)) continue;
+
+                // 归档保留全部原始字段；受锁失败时保留目标和源文件，避免丢失未迁移数据。
+                try { ArchiveLegacyConfig(file); }
+                catch (Exception ex)
+                {
+                    LoggerHelper.Error($"[迁移] 目标实例 {instanceId} 已保存，但源 {fileName} 归档失败；两份均已保留，下次重试可能出现副本", ex);
+                    continue;
+                }
 
                 // 注册实例
                 _instanceNames[instanceId] = name;
@@ -795,7 +727,6 @@ public sealed class MaaProcessorManager
                 if (legacyConfig != null)
                     ConfigurationManager.Configs.Remove(legacyConfig);
 
-                File.Delete(file);
                 migrated = true;
 
                 LoggerHelper.Info($"[迁移] 已迁移旧配置 '{name}' → 实例 {instanceId}（提取 {instanceData.Count} 个实例作用域 key）");
@@ -1037,9 +968,13 @@ public sealed class MaaProcessorManager
                         try
                         {
                             var instanceFilePath = Path.Combine(InstanceConfiguration.InstancesDir, $"{id}.json");
-                            var data = File.Exists(instanceFilePath)
-                                ? JsonHelper.LoadJson(instanceFilePath, new Dictionary<string, object>())
-                                : new Dictionary<string, object>();
+                            if (!TryReadInstanceMigrationData(instanceFilePath, out var data)) continue;
+                            if (data.TryGetValue(ConfigurationKeys.InstanceName, out var savedName) && savedName is string existingName
+                                && !string.IsNullOrWhiteSpace(existingName))
+                            {
+                                _instanceNames[id] = existingName;
+                                continue;
+                            }
                             data[ConfigurationKeys.InstanceName] = name;
                             JsonHelper.SaveJson(instanceFilePath, data,
                                 new MaaInterfaceSelectAdvancedConverter(false),
@@ -1059,9 +994,13 @@ public sealed class MaaProcessorManager
                     try
                     {
                         var instanceFilePath = Path.Combine(InstanceConfiguration.InstancesDir, $"{id}.json");
-                        var data = File.Exists(instanceFilePath)
-                            ? JsonHelper.LoadJson(instanceFilePath, new Dictionary<string, object>())
-                            : new Dictionary<string, object>();
+                        if (!TryReadInstanceMigrationData(instanceFilePath, out var data)) continue;
+                        if (data.TryGetValue(ConfigurationKeys.InstanceName, out var savedName) && savedName is string existingName
+                            && !string.IsNullOrWhiteSpace(existingName))
+                        {
+                            _instanceNames[id] = existingName;
+                            continue;
+                        }
                         data[ConfigurationKeys.InstanceName] = name;
                         JsonHelper.SaveJson(instanceFilePath, data,
                             new MaaInterfaceSelectAdvancedConverter(false),
@@ -1154,7 +1093,9 @@ public sealed class MaaProcessorManager
                 }
                 else
                 {
-                    LoggerHelper.Error($"[实例加载] 已排除异常实例文件: {file}，原因: {reason}");
+                    // 读取失败不代表实例不存在，仍保留 ID，禁止进入首次启动和清理分支。
+                    instanceIds.Add(id);
+                    LoggerHelper.Error($"[实例加载] 保留异常实例文件并阻止覆盖: {file}，原因: {reason}");
                 }
             }
         }
@@ -1183,7 +1124,8 @@ public sealed class MaaProcessorManager
                 }
                 else
                 {
-                    LoggerHelper.Error($"[实例加载] 已排除异常实例文件: {file}，原因: {reason}");
+                    extra.Add(id);
+                    LoggerHelper.Error($"[实例加载] 保留异常实例文件并阻止覆盖: {file}，原因: {reason}");
                 }
             }
         }

@@ -112,7 +112,7 @@ public static class ConfigurationManager
             DispatcherHelper.PostOnMainThread(() => Instances.RootViewModel.SetConfigSwitchProgress(25));
 
             var config = Configs.First(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-            var configData = await Task.Run(() => JsonHelper.LoadConfig(config.FileName, new Dictionary<string, object>()));
+            var configData = await Task.Run(() => LoadConfigurationData(config.FileName));
 
             await DispatcherHelper.RunOnMainThreadAsync(() =>
             {
@@ -178,10 +178,10 @@ public static class ConfigurationManager
         if (!Directory.Exists(configDir))
             Directory.CreateDirectory(configDir);
         if (!File.Exists(defaultConfigPath))
-            File.WriteAllText(defaultConfigPath, "{}");
+            JsonHelper.TrySaveJson(defaultConfigPath, new Dictionary<string, object>());
         if (ConfigName != "Default" && !File.Exists(Path.Combine(configDir, $"mfa_{ConfigName}.json")))
             ConfigName = "Default";
-        collection.Add(Current.SetConfig(JsonHelper.LoadConfig("config", new Dictionary<string, object>())));
+        collection.Add(Current.SetConfig(LoadConfigurationData("config")));
         foreach (var file in Directory.EnumerateFiles(configDir, "mfa_*.json"))
         {
             var fileName = Path.GetFileNameWithoutExtension(file);
@@ -189,7 +189,7 @@ public static class ConfigurationManager
             string nameWithoutPrefix = fileName.StartsWith("mfa_")
                 ? fileName.Substring("mfa_".Length)
                 : fileName;
-            var configs = JsonHelper.LoadConfig(fileName, new Dictionary<string, object>());
+            var configs = LoadConfigurationData(fileName);
 
             var config = new MFAConfiguration(nameWithoutPrefix, fileName, configs);
 
@@ -204,6 +204,13 @@ public static class ConfigurationManager
             ?? Current;
 
         return collection;
+    }
+
+    private static Dictionary<string, object> LoadConfigurationData(string fileName)
+    {
+        var status = JsonHelper.TryLoadJson<Dictionary<string, object>>(
+            Path.Combine(ConfigDir, $"{fileName}.json"), out var data, true);
+        return status == JsonHelper.JsonLoadStatus.Success ? data : new Dictionary<string, object>();
     }
 
     public static void SaveConfiguration(string configName)

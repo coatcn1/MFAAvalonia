@@ -1833,6 +1833,12 @@ static async Task GitHubWebFallbackRequiresExactShaSidecarAsync()
     }
 }
 
+if (args.Contains("--instance-configuration"))
+{
+    await InstanceConfigurationTests.RunAsync();
+    return;
+}
+
 if (args.Contains("--high-resolution"))
 {
     HighResolutionOptionRoundtripsAndHonoursAutoSaveBoundary();
@@ -1928,6 +1934,7 @@ if (args.Contains("--power-lifecycle"))
     return;
 }
 
+await InstanceConfigurationTests.RunAsync();
 await MaaFrameworkLoggingTests.RunAsync();
 await DevelopmentUpdateTests.RunAsync();
 AdbEndpointGuardDefaultsToEnabledAndHonoursExplicitDisable();
