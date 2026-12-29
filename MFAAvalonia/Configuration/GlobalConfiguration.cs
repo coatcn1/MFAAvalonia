@@ -31,7 +31,8 @@ public static class GlobalConfiguration
             if (!File.Exists(configPath))
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(configPath));
-                File.WriteAllText(configPath, "{}");
+                if (!JsonHelper.TrySaveJsonText(configPath, "{}"))
+                    throw new IOException("无法创建全局配置文件");
             }
 
             var builder = new ConfigurationBuilder()
@@ -68,25 +69,33 @@ public static class GlobalConfiguration
                 var configPath = ConfigFilePath;
                 if (File.Exists(configPath))
                 {
-                    var json = File.ReadAllText(configPath);
+                    // 读取失败或空/null 内容不能退回默认字典，否则会覆盖尚未读到的全局设置。
+                    var json = JsonHelper.ReadJsonText(configPath);
                     configDict = JsonSerializer.Deserialize<Dictionary<string, string>>(json)
-                        ?? new Dictionary<string, string>();
+                        ?? throw new InvalidDataException("全局配置内容为 null");
                 }
 
                 configDict[key] = value;
 
                 Directory.CreateDirectory(Path.GetDirectoryName(configPath));
-                File.WriteAllText(configPath,
-                    JsonSerializer.Serialize(configDict, new JsonSerializerOptions
-                    {
-                        WriteIndented = true
-                    }));
+                // 保持原来的 System.Text.Json 格式，仅复用同目录原子提交和共享冲突重试。
+                if (!JsonHelper.TrySaveJsonText(configPath,
+                        JsonSerializer.Serialize(configDict, new JsonSerializerOptions { WriteIndented = true })))
+                    throw new IOException("全局配置原子保存失败，保留原文件");
             }
             catch (IOException ex)
             {
                 ReportFileAccessError(ex);
             }
             catch (UnauthorizedAccessException ex)
+            {
+                ReportFileAccessError(ex);
+            }
+            catch (JsonException ex)
+            {
+                ReportFileAccessError(ex);
+            }
+            catch (InvalidDataException ex)
             {
                 ReportFileAccessError(ex);
             }

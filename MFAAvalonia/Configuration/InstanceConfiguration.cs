@@ -13,6 +13,9 @@ public sealed class InstanceConfiguration
     private readonly string _instanceId;
     private Dictionary<string, object> _config;
     private volatile bool _isDeleted;
+    private readonly object _configLock = new();
+    private bool _loadFailed;
+    private readonly Dictionary<string, object> _startupDefaults = new();
 
     internal static string InstancesDir => AppPaths.InstancesDirectory;
 
@@ -32,45 +35,73 @@ public sealed class InstanceConfiguration
         => File.Exists(GetConfigFilePath());
 
     public bool HasLocalConfigData()
-        => _config.Count > 0;
+    {
+        lock (_configLock) return _config.Count > 0;
+    }
 
     /// <summary>
     /// 加载实例独立配置文件
     /// </summary>
     private Dictionary<string, object> LoadInstanceConfig()
     {
-        if (!Directory.Exists(InstancesDir))
-            Directory.CreateDirectory(InstancesDir);
-
-        var filePath = GetConfigFilePath();
-        if (!File.Exists(filePath))
+        var status = TryLoadInstanceData(GetConfigFilePath(), out var data, out _);
+        _loadFailed = status == JsonHelper.JsonLoadStatus.Failed;
+        if (status != JsonHelper.JsonLoadStatus.Success)
+        {
+            if (status == JsonHelper.JsonLoadStatus.Missing) _startupDefaults.Clear();
             return new Dictionary<string, object>();
-
-        return JsonHelper.LoadJson(filePath, new Dictionary<string, object>());
+        }
+        ApplyStartupDefaults();
+        return data;
     }
 
-    /// <summary>
-    /// 保存实例配置到独立文件
-    /// </summary>
+    internal static JsonHelper.JsonLoadStatus TryLoadInstanceData(string path, out Dictionary<string, object> data,
+        out string reason)
+    {
+        var status = JsonHelper.TryLoadJson<Dictionary<string, object>>(path, out data, true);
+        reason = status == JsonHelper.JsonLoadStatus.Missing ? "实例文件不存在" : "实例文件读取或解析失败";
+        if (status != JsonHelper.JsonLoadStatus.Success) return status;
+        foreach (var key in new[] { ConfigurationKeys.InstanceName, ConfigurationKeys.TaskItems, ConfigurationKeys.CurrentTasks })
+        {
+            if (!data.TryGetValue(key, out var value) || value == null) continue;
+            var valid = key == ConfigurationKeys.InstanceName ? value is string : value is JArray;
+            if (valid) continue;
+            reason = $"{key} 字段类型无效";
+            JsonHelper.BlockWrites(path);
+            LoggerHelper.Warning($"实例配置结构异常，已阻止覆盖：{Path.GetFileName(path)}，{reason}");
+            return JsonHelper.JsonLoadStatus.Failed;
+        }
+        reason = string.Empty;
+        return status;
+    }
+
+    private void ApplyStartupDefaults()
+    {
+        // 只覆盖本次运行的读取结果，不修改用户原值，也不因其他自动保存把覆盖层落盘。
+        // 界面显式修改对应字段时移除覆盖，因此仍可在本次运行中调整这两项。
+        _startupDefaults.Clear();
+        _startupDefaults[ConfigurationKeys.ContinueRunningWhenError] = false;
+        _startupDefaults[ConfigurationKeys.AdbControlInputType] = "MinitouchAndAdbKey";
+    }
+
     private void SaveInstanceConfig()
     {
-        if (_isDeleted) return;
+        if (_isDeleted || _loadFailed) return;
+        JsonHelper.SaveJson(GetConfigFilePath(), new Dictionary<string, object>(_config),
+            new MaaInterfaceSelectAdvancedConverter(false), new MaaInterfaceSelectOptionConverter(false));
+    }
 
-        if (!Directory.Exists(InstancesDir))
-            Directory.CreateDirectory(InstancesDir);
-
-        JsonHelper.SaveJson(
-            GetConfigFilePath(),
-            _config,
-            new MaaInterfaceSelectAdvancedConverter(false),
-            new MaaInterfaceSelectOptionConverter(false));
+    private bool TryGetLocalValue(string key, out object data)
+    {
+        lock (_configLock)
+            return _startupDefaults.TryGetValue(key, out data) || _config.TryGetValue(key, out data);
     }
 
     private MFAConfiguration GlobalConfig => ConfigurationManager.Current;
 
     private bool ShouldPersistFallbackValue()
     {
-        if (_isDeleted)
+        if (_isDeleted || _loadFailed)
             return false;
 
         if (_instanceId != "default")
@@ -88,26 +119,36 @@ public sealed class InstanceConfiguration
     }
 
     public bool ContainsKey(string key)
-        => _config.ContainsKey(key) || GlobalConfig.ContainsKey(key);
+    {
+        lock (_configLock) return _startupDefaults.ContainsKey(key) || _config.ContainsKey(key) || GlobalConfig.ContainsKey(key);
+    }
 
     public void SetValue(string key, object? value)
     {
-        if (value == null || _isDeleted) return;
-        _config[key] = value;
-        SaveInstanceConfig();
+        lock (_configLock)
+        {
+            if (value == null || _isDeleted || _loadFailed) return;
+            _startupDefaults.Remove(key);
+            _config[key] = value;
+            SaveInstanceConfig();
+        }
     }
 
     public void RemoveValue(string key)
     {
-        if (_isDeleted) return;
-        if (!_config.Remove(key)) return;
-        SaveInstanceConfig();
+        lock (_configLock)
+        {
+            if (_isDeleted || _loadFailed) return;
+            var removed = _startupDefaults.Remove(key);
+            if (!_config.Remove(key) && !removed) return;
+            SaveInstanceConfig();
+        }
     }
 
     public T GetValue<T>(string key, T defaultValue)
     {
         // 优先从实例独立配置读取
-        if (_config.TryGetValue(key, out var data))
+        if (TryGetLocalValue(key, out var data))
         {
             var result = ConvertValue<T>(data);
             if (result != null) return result;
@@ -154,7 +195,7 @@ public sealed class InstanceConfiguration
 
     public T GetValue<T>(string key, T defaultValue, Dictionary<object, T> options)
     {
-        if (_config.TryGetValue(key, out var data))
+        if (TryGetLocalValue(key, out var data))
         {
             if (options != null && options.TryGetValue(data, out var result))
                 return result;
@@ -194,7 +235,7 @@ public sealed class InstanceConfiguration
 
     public T GetValue<T>(string key, T defaultValue, T? noValue = default, params JsonConverter[] valueConverters)
     {
-        if (_config.TryGetValue(key, out var data))
+        if (TryGetLocalValue(key, out var data))
         {
             try
             {
@@ -243,7 +284,7 @@ public sealed class InstanceConfiguration
 
     public T GetValue<T>(string key, T defaultValue, List<T>? noValue = null, params JsonConverter[] valueConverters)
     {
-        if (_config.TryGetValue(key, out var data))
+        if (TryGetLocalValue(key, out var data))
         {
             try
             {
@@ -292,7 +333,7 @@ public sealed class InstanceConfiguration
 
     public bool TryGetValue<T>(string key, out T output, params JsonConverter[] valueConverters)
     {
-        if (_config.TryGetValue(key, out var data))
+        if (TryGetLocalValue(key, out var data))
         {
             try
             {
@@ -346,7 +387,7 @@ public sealed class InstanceConfiguration
 
         try
         {
-            var data = JsonHelper.LoadJson(filePath, new Dictionary<string, object>());
+            if (TryLoadInstanceData(filePath, out var data, out _) != JsonHelper.JsonLoadStatus.Success) return defaultValue;
             if (data.TryGetValue(key, out var value))
             {
                 if (value is string str)
@@ -372,7 +413,11 @@ public sealed class InstanceConfiguration
     /// </summary>
     public void ReloadFromDisk()
     {
-        _config = LoadInstanceConfig();
+        lock (_configLock)
+        {
+            var data = LoadInstanceConfig();
+            if (!_loadFailed) _config = data;
+        }
     }
 
     /// <summary>
@@ -381,10 +426,12 @@ public sealed class InstanceConfiguration
     /// </summary>
     public void CopyToNewInstance(string targetInstanceId)
     {
-        if (!Directory.Exists(InstancesDir))
-            Directory.CreateDirectory(InstancesDir);
-
-        var data = new Dictionary<string, object>(_config);
+        Dictionary<string, object> data;
+        lock (_configLock)
+        {
+            if (_isDeleted || _loadFailed) return;
+            data = new Dictionary<string, object>(_config);
+        }
         data.Remove(ConfigurationKeys.InstanceName);
 
         JsonHelper.SaveJson(
@@ -399,11 +446,16 @@ public sealed class InstanceConfiguration
     /// </summary>
     public void SetValues(Dictionary<string, object> values)
     {
-        foreach (var kvp in values)
+        lock (_configLock)
         {
-            _config[kvp.Key] = kvp.Value;
+            if (_isDeleted || _loadFailed) return;
+            foreach (var kvp in values)
+            {
+                _startupDefaults.Remove(kvp.Key);
+                _config[kvp.Key] = kvp.Value;
+            }
+            SaveInstanceConfig();
         }
-        SaveInstanceConfig();
     }
 
     /// <summary>
@@ -411,10 +463,12 @@ public sealed class InstanceConfiguration
     /// </summary>
     public void DeleteConfigFile()
     {
-        _isDeleted = true;
-        var filePath = GetConfigFilePath();
-        if (File.Exists(filePath))
-            File.Delete(filePath);
+        lock (_configLock)
+        {
+            if (_loadFailed) return;
+            // 同时失效已排队的旧 UI 保存，防止删除后又被旧快照重建。
+            if (JsonHelper.TryDeleteJson(GetConfigFilePath())) _isDeleted = true;
+        }
     }
 
     /// <summary>
