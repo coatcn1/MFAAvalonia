@@ -589,7 +589,7 @@ static void HighResolutionOptionRoundtripsAndHonoursAutoSaveBoundary()
     finally { save.Cancel(); }
 }
 
-static void RuntimeOptionsIncludeProcessCleanupSwitch()
+static void RuntimeOptionsExcludeRemovedProcessCleanupSwitch()
 {
     var model = new PerformanceProfileSettingsUserControlModel();
     var nativeSwitch = typeof(PerformanceProfileSettingsUserControlModel).GetProperty(
@@ -605,8 +605,10 @@ static void RuntimeOptionsIncludeProcessCleanupSwitch()
     var options = (JObject?)capture!.Invoke(model, null);
     Assert(options != null, "runtime options capture returned null");
     Assert(
-        options!.Value<bool>("skip_process_conflict_cleanup") == false,
-        "process cleanup switch must default to false");
+        !options!.ContainsKey("skip_process_conflict_cleanup"),
+        "removed process cleanup switch must not be captured");
+    Assert(typeof(PerformanceProfileSettingsUserControlModel).GetProperty("SkipProcessConflictCleanup") == null,
+        "removed process cleanup switch must not be exposed");
     Assert(
         options.Value<bool>("skip_result_check") == false,
         "result check switch must default to false");
@@ -1943,7 +1945,7 @@ await RetriesOnceAsync();
 await ReportsTerminalFailureAfterRetryAsync();
 await CancelPreventsPendingSaveAsync();
 await RefreshRetryDoesNotDuplicatePendingSaveAsync();
-RuntimeOptionsIncludeProcessCleanupSwitch();
+RuntimeOptionsExcludeRemovedProcessCleanupSwitch();
 HighResolutionOptionRoundtripsAndHonoursAutoSaveBoundary();
 LiveBoostTargetPreservesDefaultsZeroAndAutoSaveBoundary();
 NativeExperimentalOptionsKeepBooleanAndSaveBoundaries();

@@ -66,7 +66,6 @@ public sealed partial class PerformanceProfileSettingsUserControlModel : ViewMod
     [ObservableProperty] private int _timingOffsetMs;
     [ObservableProperty] private int _frameTimeoutMs = 150;
     [ObservableProperty] private int _playfieldTimeoutMs = 1500;
-    [ObservableProperty] private bool _skipProcessConflictCleanup;
     [ObservableProperty] private bool _skipResultCheck;
     [ObservableProperty] private bool _noteSpeedSettingsEnabled = true;
     [ObservableProperty] private bool _chartPredictionEnabled = true;
@@ -134,7 +133,6 @@ public sealed partial class PerformanceProfileSettingsUserControlModel : ViewMod
     partial void OnTimingOffsetMsChanged(int value) => ScheduleProfileAutoSave();
     partial void OnFrameTimeoutMsChanged(int value) => ScheduleProfileAutoSave();
     partial void OnPlayfieldTimeoutMsChanged(int value) => ScheduleProfileAutoSave();
-    partial void OnSkipProcessConflictCleanupChanged(bool value) => ScheduleRuntimeAutoSave();
     partial void OnSkipResultCheckChanged(bool value) => ScheduleRuntimeAutoSave();
     partial void OnNoteSpeedSettingsEnabledChanged(bool value) => ScheduleRuntimeAutoSave();
     partial void OnChartPredictionEnabledChanged(bool value) => ScheduleRuntimeAutoSave();
@@ -205,8 +203,6 @@ public sealed partial class PerformanceProfileSettingsUserControlModel : ViewMod
                 }
 
                 var runtime = (JObject?)result["runtime_options"];
-                SkipProcessConflictCleanup =
-                    runtime?.Value<bool?>("skip_process_conflict_cleanup") ?? false;
                 SkipResultCheck =
                     runtime?.Value<bool?>("skip_result_check") ?? false;
                 NoteSpeedSettingsEnabled =
@@ -270,7 +266,6 @@ public sealed partial class PerformanceProfileSettingsUserControlModel : ViewMod
 
     private JObject CaptureRuntimeOptions() => new()
     {
-        ["skip_process_conflict_cleanup"] = SkipProcessConflictCleanup,
         ["skip_result_check"] = SkipResultCheck,
         ["note_speed_settings_enabled"] = NoteSpeedSettingsEnabled,
         ["chart_prediction_enabled"] = ChartPredictionEnabled,
